@@ -29,8 +29,8 @@ spec:
     spec:
       containers:
         - name: wisecow
-          image: wisecow:v2
-          imagePullPolicy: Never
+          image: ghcr.io/swappykhot/wisecow-app:9a2a6fec21ebbfc62941df33e2a97c92f8731178
+          imagePullPolicy: IfNotPresent
 
           ports:
             - name: http

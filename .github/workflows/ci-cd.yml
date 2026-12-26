@@ -76,8 +76,8 @@ jobs:
 
       - name: Deploy to Kubernetes
         run: |
-          sed "s|wisecow:v2|$IMAGE:$GITHUB_SHA|g" \
-            k8s/deployment.yaml | kubectl apply -f -
+          kubectl set image -f k8s/deployment.yaml wisecow="$IMAGE:$GITHUB_SHA" --local -o yaml \
+            | kubectl apply -f -
 
           kubectl apply -f k8s/service.yaml
 
