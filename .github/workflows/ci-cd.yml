@@ -1,0 +1,109 @@
+name: Wisecow CI/CD
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set image name
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/wisecow-app" >> "$GITHUB_ENV"
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            -t "$IMAGE:$GITHUB_SHA" \
+            -t "$IMAGE:latest" .
+
+      - name: Run Docker container
+        run: |
+          docker run -d \
+            --name wisecow-test \
+            -p 127.0.0.1:4500:4499 \
+            "$IMAGE:$GITHUB_SHA"
+
+      - name: Test application
+        run: |
+          curl --retry 5 --retry-connrefused \
+            --retry-delay 2 --max-time 10 \
+            -fsS http://127.0.0.1:4500/health | grep -Fx "Healthy"
+
+          curl -fsS --max-time 10 \
+            http://127.0.0.1:4500/ | grep -F '(oo)'
+
+      - name: Remove test container
+        if: always()
+        run: docker rm -f wisecow-test || true
+
+      - name: Login to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Push Docker image
+        run: |
+          docker push --platform linux/amd64 "$IMAGE:$GITHUB_SHA"
+          docker push --platform linux/amd64 "$IMAGE:latest"
+
+      - name: Create Kubernetes cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: wisecow
+
+      - name: Load image into Kubernetes
+        run: |
+          kind load docker-image "$IMAGE:$GITHUB_SHA" \
+            --name wisecow
+
+      - name: Deploy to Kubernetes
+        run: |
+          sed "s|wisecow:v2|$IMAGE:$GITHUB_SHA|g" \
+            k8s/deployment.yaml | kubectl apply -f -
+
+          kubectl apply -f k8s/service.yaml
+
+      - name: Verify Kubernetes rollout
+        run: |
+          kubectl rollout status deployment/wisecow --timeout=180s
+          kubectl get deployments
+          kubectl get pods -o wide
+          kubectl get services
+
+      - name: Test Kubernetes application
+        run: |
+          kubectl port-forward service/wisecow-service 9090:80 &
+          PID=$!
+          trap 'kill "$PID" || true' EXIT
+
+          curl --retry 10 --retry-connrefused \
+            --retry-delay 2 --max-time 10 \
+            -fsS http://127.0.0.1:9090/health | grep -Fx "Healthy"
+
+          curl -fsS --max-time 10 \
+            http://127.0.0.1:9090/ | grep -F '(oo)'
+
+      - name: Troubleshoot deployment failure
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe deployment wisecow || true
+          kubectl logs -l app=wisecow --tail=50 || true
