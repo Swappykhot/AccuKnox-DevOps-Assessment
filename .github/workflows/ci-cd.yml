@@ -21,6 +21,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Run Python automated tests
+        run: python3 -m unittest discover -s tests -v
+
       - name: Set image name
         run: |
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/wisecow-app" >> "$GITHUB_ENV"
