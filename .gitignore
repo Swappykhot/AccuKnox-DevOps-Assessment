@@ -1,0 +1,31 @@
+# Certificates and private keys
+*.key
+*.crt
+*.pem
+*.p12
+
+# Environment variables
+.env
+.env.*
+
+# Backup and temporary files
+*.bak
+*.tmp
+*.swp
+
+# Application runtime files
+response
+*.log
+
+# Kubernetes credentials
+.kube/
+kubeconfig*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Editor configuration
+.vscode/
+.idea/
